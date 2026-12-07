@@ -7,7 +7,6 @@ export interface Env {
   ORIGINALS_BUCKET_NAME: string;
   R2_ACCESS_KEY_ID: string;
   R2_SECRET_ACCESS_KEY: string;
-  ADMIN_PASSWORD_SALT: string;
   ADMIN_PASSWORD_HASH: string;
   SESSION_SECRET: string;
 }

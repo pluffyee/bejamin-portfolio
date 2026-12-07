@@ -1,12 +1,10 @@
 name = "bejamin-portfolio-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
-# PBKDF2 at 600,000 iterations needs the paid Workers CPU allowance.
-[limits]
-cpu_ms = 30000
+# Single SHA-256 password verification; no paid CPU limit.
 
 [vars]
-APP_ORIGIN = "https://portfolio.example.com"
+APP_ORIGIN = "https://bejamin-portfolio.briantrinh7723.workers.dev"
 PUBLIC_IMAGE_BASE_URL = "https://img.example.com"
 R2_ACCOUNT_ID = "5c38a07a7e94e19694b8b9df2580e540"
 ORIGINALS_BUCKET_NAME = "portfolio-originals"

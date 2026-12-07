@@ -1,11 +1,21 @@
-import { pbkdf2Sync, randomBytes } from 'node:crypto';
-import { createInterface } from 'node:readline/promises';
-// Read from stdin, never from command arguments or a committed default password.
-const input = createInterface({ input: process.stdin, output: process.stdout });
-const password = await input.question('Password (input is visible; use a private terminal): ');
-input.close();
-if (!password || password.length > 256) throw new Error('Use 1–256 characters');
-const salt = randomBytes(32);
-console.log(`ADMIN_PASSWORD_SALT=${salt.toString('base64')}`);
-console.log(`ADMIN_PASSWORD_HASH=${pbkdf2Sync(password, salt, 600000, 32, 'sha256').toString('base64')}`);
-console.log(`SESSION_SECRET=${randomBytes(48).toString('base64url')}`);
+import { createHash, randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export function generateCredentials(password = 'bejamin') {
+  return {
+    password,
+    hash: `sha256:${createHash('sha256').update(password).digest('hex')}`,
+    sessionSecret: randomBytes(48).toString('base64url')
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const { password, hash, sessionSecret } = generateCredentials();
+  console.log('Enter this password on /admin:');
+  console.log(password);
+  console.log('\nStore these two values in backend/.dev.vars and Worker secrets (never frontend variables):');
+  console.log(`ADMIN_PASSWORD_HASH=${hash}`);
+  console.log(`SESSION_SECRET=${sessionSecret}`);
+  console.log('\nThe old PBKDF2 hash and password salt are no longer used. Save the new hash and session secret together.');
+}

@@ -39,19 +39,11 @@ export async function login(request: Request, env: Env, body: Record<string, unk
   }
   assert(acquired, 'Too many login attempts; try again later', 429);
   assert(typeof body.password === 'string' && body.password.length > 0 && body.password.length <= 256, 'Invalid password', 401);
-  assert(env.ADMIN_PASSWORD_SALT && env.ADMIN_PASSWORD_HASH, 'Password is not configured', 503);
-  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(body.password), 'PBKDF2', false, ['deriveBits']);
-  let actual: Uint8Array;
-  try {
-    actual = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 600000, salt: decode(env.ADMIN_PASSWORD_SALT) }, material, 256));
-  } catch (error) {
-    // Production Workers can cap native PBKDF2 at 100k, unlike local workerd.
-    // Preserve the exact standard 600k hash using an audited JS implementation.
-    if (!(error instanceof Error) || error.name !== 'NotSupportedError') throw error;
-    const [{ pbkdf2Async }, { sha256 }] = await Promise.all([import('@noble/hashes/pbkdf2.js'), import('@noble/hashes/sha2.js')]);
-    actual = await pbkdf2Async(sha256, new TextEncoder().encode(body.password), decode(env.ADMIN_PASSWORD_SALT), { c: 600000, dkLen: 32 });
-  }
-  const expected = decode(env.ADMIN_PASSWORD_HASH);
+  // Hash the entered password once and compare it with the configured digest.
+  // The prefix prevents treating an old PBKDF2 hash as SHA-256.
+  assert(/^sha256:[a-f0-9]{64}$/.test(env.ADMIN_PASSWORD_HASH || ''), 'Admin sign-in is not configured', 503);
+  const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.password)));
+  const expected = Uint8Array.from(env.ADMIN_PASSWORD_HASH.slice(7).match(/../g)!, byte => parseInt(byte, 16));
   let difference = expected.length ^ actual.length;
   for (let i = 0; i < actual.length; i++) difference |= actual[i] ^ (expected[i] ?? 0);
   assert(difference === 0, 'Invalid password', 401);

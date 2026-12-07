@@ -15,7 +15,9 @@ npm test
 npm run dev
 ```
 
-Enter the desired password at the setup prompt and copy the generated salt, hash, and session secret into `.dev.vars`. To use the root README's temporary password, enter it at this prompt; no default credential is embedded in the application. Use a new password before public deployment. The setup prompt is visible in your terminal. Never commit `.dev.vars` or generated secrets.
+The admin password is `bejamin`. `npm run password` prints its `sha256:` hash and generates an independent session secret. Copy `ADMIN_PASSWORD_HASH` and `SESSION_SECRET` into `.dev.vars`. The script prints these values to your terminal; run it privately. Never commit `.dev.vars` or session secrets.
+
+Login computes SHA-256 once on the server and compares it to the stored digest. This avoids expensive password derivation on Workers Free. There is no third-party authentication service. Session cookies remember successful login, and admin API requests check that session.
 
 In `wrangler.toml`, set your account ID, bucket names, frontend origin, and public image domain. Create the two buckets:
 
@@ -105,12 +107,12 @@ Manifest publication uses R2 ETag compare-and-swap with bounded retries so concu
 
 ## Production deployment
 
-Store each of these using `npx wrangler secret put NAME`: `ADMIN_PASSWORD_SALT`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Do not put them under `[vars]` or in the frontend's Vite environment. Rotating `SESSION_SECRET` revokes all sessions; changing only the password hash does not revoke existing sessions.
+Store each of these using `npx wrangler secret put NAME`: `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Do not put them under `[vars]` or in the frontend's Vite environment. Rotating `SESSION_SECRET` revokes all sessions; changing only the password hash does not revoke existing sessions.
 
-Run `npm run check`, `npm test`, and `npx wrangler deploy --dry-run` before `npm run deploy`. Attach the same-origin Worker route after deployment. PBKDF2 uses 600,000 SHA-256 iterations and requires a paid Workers CPU allowance (configured for 30 seconds). Login limits are persisted in private R2: ten attempts per IP per 15 minutes, with enforced backoff after repeated attempts. All attempts count, including successful ones.
+Run `npm run check`, `npm test`, and `npx wrangler deploy --dry-run` before `npm run deploy`. The backend configuration has no paid CPU limit. Single-digest verification is designed for the Workers Free CPU budget; verify actual deployed login and uploads, since local checks cannot prove production resource usage. Login limits are persisted in private R2: ten attempts per IP per 15 minutes, with enforced backoff after repeated attempts. All attempts count, including successful ones.
 
-Production Workers can reject native PBKDF2 above 100,000 iterations ([Cloudflare runtime issue](https://github.com/cloudflare/workerd/issues/1346)). Authentication first tries Web Crypto and falls back on `NotSupportedError` to `@noble/hashes` PBKDF2-HMAC-SHA256 at the same 600,000 iterations. This preserves compatibility with setup-generated hashes. Verify an actual production login before launch; local Node tests cannot prove runtime parity. The dependency-backed fallback and S3 presigning still need installed-dependency and deployed integration verification.
+To migrate from the earlier PBKDF2 setup, replace deployed `ADMIN_PASSWORD_HASH` with `sha256:47eaef0e69da1762ef7f6da7bba1440c0d384f897e873d6f2a79f9ca5dc8d8f0`, the digest of `bejamin`. Set the same hash in local `.dev.vars` if used. Keep an existing valid `SESSION_SECRET`, or generate one with `npm run password` if needed. Old PBKDF2 hashes cannot be reused. `ADMIN_PASSWORD_SALT` is no longer read. Enter `bejamin` in the login form, not its hash.
 
-Frontend deployment and its GitHub Actions workflow remain separate until the frontend build exists. No Cloudflare resources or secrets are provisioned by creating these source files.
+The root frontend Worker calls this backend through its `ADMIN_API` service binding; deploy `bejamin-portfolio-api` before the frontend. Set `APP_ORIGIN` to the exact live frontend origin, including the `workers.dev` hostname if used, without a trailing slash. A Pages frontend instead needs a same-origin custom-domain route. Creating source files does not provision Cloudflare resources or secrets.
 
 The repository's `Backend` GitHub Actions workflow checks types, tests, and dry-run bundling on backend changes using the committed lockfile and `npm ci`. To enable deployment on pushes to `main`, set the repository variable `CLOUDFLARE_DEPLOY_ENABLED` to `true` and repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Deployment uses the `production` environment. Configure buckets, production origins/domains, and Worker secrets before enabling deployment. To validate an exported catalog locally, run `node scripts/validate-manifest.mjs path/to/photos.json`.

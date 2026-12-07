@@ -1,7 +1,6 @@
 APP_ORIGIN="http://localhost:5173"
 PUBLIC_IMAGE_BASE_URL="https://img.example.com"
-ADMIN_PASSWORD_SALT="generate-with-npm-run-password"
-ADMIN_PASSWORD_HASH="generate-with-npm-run-password"
+ADMIN_PASSWORD_HASH="sha256:47eaef0e69da1762ef7f6da7bba1440c0d384f897e873d6f2a79f9ca5dc8d8f0"
 SESSION_SECRET="random-secret-of-at-least-32-characters"
 R2_ACCESS_KEY_ID="bucket-scoped-r2-access-key"
 R2_SECRET_ACCESS_KEY="bucket-scoped-r2-secret"
