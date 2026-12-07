@@ -1,0 +1,25 @@
+name = "bejamin-portfolio-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+# PBKDF2 at 600,000 iterations needs the paid Workers CPU allowance.
+[limits]
+cpu_ms = 30000
+
+[vars]
+APP_ORIGIN = "https://portfolio.example.com"
+PUBLIC_IMAGE_BASE_URL = "https://img.example.com"
+R2_ACCOUNT_ID = "5c38a07a7e94e19694b8b9df2580e540"
+ORIGINALS_BUCKET_NAME = "portfolio-originals"
+
+[[r2_buckets]]
+binding = "ORIGINALS"
+bucket_name = "portfolio-originals"
+remote = true
+
+[[r2_buckets]]
+binding = "PUBLIC"
+bucket_name = "portfolio-public"
+remote = true
+
+# Attach this Worker to /api/admin/* on the same domain as the Pages frontend.
+# Configure the route in Cloudflare after the frontend domain is available.

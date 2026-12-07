@@ -1,0 +1,20 @@
+import { readFile } from 'node:fs/promises';
+const config = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8');
+const vars = await readFile(new URL('../.dev.vars', import.meta.url), 'utf8');
+const get = (text, name) => {
+  const line = text.split(/\r?\n/).find(line => line.trim().startsWith(`${name}=`) || line.trim().startsWith(`${name} =`));
+  return line?.slice(line.indexOf('=') + 1).trim().replace(/^['"]|['"]$/g, '');
+};
+const account = get(vars, 'R2_ACCOUNT_ID') || get(config, 'R2_ACCOUNT_ID');
+const bucket = get(vars, 'ORIGINALS_BUCKET_NAME') || get(config, 'ORIGINALS_BUCKET_NAME');
+const origin = get(vars, 'APP_ORIGIN') || get(config, 'APP_ORIGIN');
+if (!account || !bucket || !origin) throw new Error('Configure R2_ACCOUNT_ID, ORIGINALS_BUCKET_NAME and APP_ORIGIN first.');
+const url = `https://${account}.r2.cloudflarestorage.com/${bucket}/_cors-check`;
+const response = await fetch(url, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type,if-none-match' }, signal: AbortSignal.timeout(10000) });
+const allowedOrigin = response.headers.get('access-control-allow-origin');
+const allowedMethods = response.headers.get('access-control-allow-methods');
+const allowedHeaders = response.headers.get('access-control-allow-headers');
+const ok = response.ok && [origin, '*'].includes(allowedOrigin) && /PUT/i.test(allowedMethods || '') && ['content-type', 'if-none-match'].every(h => (allowedHeaders || '').toLowerCase().split(',').map(s => s.trim()).some(v => v === h || v === '*'));
+console.log(JSON.stringify({ bucket, origin, status: response.status, allowedOrigin, allowedMethods, allowedHeaders, ok }, null, 2));
+console.log(ok ? 'Upload preflight passed. Retry the upload with a fresh authorization.' : 'Upload preflight is blocked. Configure PUT CORS on the private bucket for this origin and the Content-Type / If-None-Match headers.');
+process.exitCode = ok ? 0 : 1;
