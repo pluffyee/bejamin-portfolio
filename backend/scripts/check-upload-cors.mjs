@@ -7,7 +7,8 @@ const get = (text, name) => {
 };
 const account = get(vars, 'R2_ACCOUNT_ID') || get(config, 'R2_ACCOUNT_ID');
 const bucket = get(vars, 'ORIGINALS_BUCKET_NAME') || get(config, 'ORIGINALS_BUCKET_NAME');
-const origin = get(vars, 'APP_ORIGIN') || get(config, 'APP_ORIGIN');
+const originIndex = process.argv.indexOf('--origin');
+const origin = originIndex >= 0 ? process.argv[originIndex + 1] : get(vars, 'APP_ORIGIN') || get(config, 'APP_ORIGIN');
 if (!account || !bucket || !origin) throw new Error('Configure R2_ACCOUNT_ID, ORIGINALS_BUCKET_NAME and APP_ORIGIN first.');
 const url = `https://${account}.r2.cloudflarestorage.com/${bucket}/_cors-check`;
 const response = await fetch(url, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type,if-none-match' }, signal: AbortSignal.timeout(10000) });

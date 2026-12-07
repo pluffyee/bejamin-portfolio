@@ -5,7 +5,7 @@ compatibility_date = "2026-12-01"
 
 [vars]
 APP_ORIGIN = "https://bejamin-portfolio.briantrinh7723.workers.dev"
-PUBLIC_IMAGE_BASE_URL = "https://img.example.com"
+PUBLIC_IMAGE_BASE_URL = "https://pub-2be8f559757844569a469c67098567b0.r2.dev"
 R2_ACCOUNT_ID = "5c38a07a7e94e19694b8b9df2580e540"
 ORIGINALS_BUCKET_NAME = "portfolio-originals"
 

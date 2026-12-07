@@ -13,7 +13,8 @@ const publicBinding = config.split('[[r2_buckets]]').slice(1).find(block => get(
 const bucket = publicMode ? get(publicBinding || '', 'bucket_name') : get(vars, 'ORIGINALS_BUCKET_NAME') || get(config, 'ORIGINALS_BUCKET_NAME');
 const methods = publicMode ? ['GET', 'HEAD'] : ['PUT'];
 const headers = publicMode ? [] : ['Content-Type', 'If-None-Match'];
-const origin = get(vars, 'APP_ORIGIN') || get(config, 'APP_ORIGIN');
+const originIndex = process.argv.indexOf('--origin');
+const origin = originIndex >= 0 ? process.argv[originIndex + 1] : get(vars, 'APP_ORIGIN') || get(config, 'APP_ORIGIN');
 if (!account || !bucket || !origin || new URL(origin).origin !== origin) throw new Error('Configure a valid account, private bucket and exact APP_ORIGIN.');
 let token = process.env.CLOUDFLARE_API_TOKEN;
 if (!token) {
