@@ -49,6 +49,10 @@ npm test
 npm run build
 ```
 
-Deploy the root `dist/` output to Cloudflare Pages, with build command `npm run build`. Set `VITE_PHOTO_MANIFEST_URL` in the Pages build environment. `public/_redirects` handles direct `/admin/...` requests; the portfolio is at `/`. Route `/api/admin/*` on the same production domain to the existing backend Worker, and set its `APP_ORIGIN` to that exact HTTPS domain. Bucket contents remain in R2 and do not require a frontend rebuild.
+For Cloudflare Workers Builds, use the repository root, build command `npm run build`, and deploy command `npx wrangler deploy`. The root `wrangler.toml` deploys `dist/` as static assets and enables the single-page application fallback for direct `/admin` and `/admin/...` navigation. Set `VITE_PHOTO_MANIFEST_URL` in the build environment. Do not add a catch-all rewrite to `index.html` in `_redirects`; use the configured fallback instead.
+
+Cloudflare Pages is also supported: deploy the root `dist/` output with build command `npm run build`. Pages supplies its own single-page application fallback when there is no top-level `404.html`, so an `_redirects` rewrite is unnecessary.
+
+For either host, route `/api/admin/*` on the same production custom domain to the existing backend Worker, and set its `APP_ORIGIN` to that exact HTTPS domain. The root configuration deploys the frontend; deploy the backend separately using `backend/wrangler.toml` and its configured secrets. Bucket contents remain in R2 and do not require a frontend rebuild.
 
 Frontend tests exercise upload authorization requests, signed-header PUTs, write-once retries, cancellation, error handling, and worker resizing using browser API adapters. They do not replace a real-browser upload against configured R2. The initial implementation environment blocks npm registry access, so dependency installation, full frontend type checking/building, and browser visual testing need to be run after installation on your machine.
