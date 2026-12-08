@@ -22,6 +22,7 @@ const hooks = registerHooks({
 });
 const { api, ApiError } = await import('../src/api.ts');
 const { authorize, put, retry, prepare } = await import('../src/upload.ts');
+const { galleryImage, resolutionWarning } = await import('../src/photoPresentation.ts');
 const savedFetch = globalThis.fetch;
 test('admin API includes cookies and JSON, but upload authorization includes no credentials in its payload', async () => {
   const calls = [];
@@ -66,22 +67,38 @@ test('API errors preserve backend messages', async () => {
 
 test('image worker preserves aspect ratio, avoids upscaling and closes decoded images', async () => {
   const originals = { self: globalThis.self, createImageBitmap: globalThis.createImageBitmap, OffscreenCanvas: globalThis.OffscreenCanvas };
-  let result; let closed = false; const encodes = [];
+  let result; let closed = false; const encodes = []; const contexts = [];
   globalThis.self = { postMessage: value => { result = value; } };
   globalThis.createImageBitmap = async () => ({ width: 800, height: 533, close() { closed = true; } });
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { this.width = width; this.height = height; }
-    getContext() { return { drawImage() {} }; }
+    getContext() { const context = { drawImage() {} }; contexts.push(context); return context; }
     async convertToBlob(options) { encodes.push([this.width, this.height, options.quality]); return new Blob(['image'], { type: options.type }); }
   };
   try {
     await import('../src/workers/image.worker.ts');
     await globalThis.self.onmessage({ data: new File(['original'], 'a.jpg', { type: 'image/jpeg' }) });
-    assert.deepEqual(encodes, [[480, 320, .8], [800, 533, .85], [800, 533, .9]]);
+    assert.deepEqual(encodes, [[480, 320, .85], [800, 533, .92], [800, 533, .96]]);
+    assert.ok(contexts.every(context => context.imageSmoothingEnabled && context.imageSmoothingQuality === 'high'));
     assert.equal(result.result.width, 800); assert.equal(result.result.files.large.type, 'image/webp'); assert.equal(closed, true);
     await globalThis.self.onmessage({ data: new File(['bad'], 'script.svg', { type: 'image/svg+xml' }) });
     assert.match(result.error, /JPEG, PNG or WebP/);
   } finally { Object.assign(globalThis, originals); }
+});
+
+test('gallery advertises actual image widths and uses the best export when variants have equal dimensions', () => {
+  const photo = { width: 474, height: 283, mediumUrl: '/medium.webp', imageUrl: '/large.webp' };
+  const small = galleryImage(photo);
+  assert.equal(small.srcSet, '/large.webp 474w');
+  assert.equal(small.width, 474); assert.equal(small.height, 283);
+  assert.ok(small.sizes.includes('474px'));
+  const large = galleryImage({ ...photo, width: 6000, height: 4000 });
+  assert.equal(large.srcSet, '/medium.webp 1200w, /large.webp 2400w');
+  assert.equal(large.width, 2400); assert.equal(large.height, 1600);
+  const between = galleryImage({ ...photo, width: 1800, height: 1200 });
+  assert.equal(between.srcSet, '/medium.webp 1200w, /large.webp 1800w');
+  assert.match(resolutionWarning(474, 283), /full-size original/);
+  assert.equal(resolutionWarning(1200, 1800), null);
 });
 // Keep the loader through test execution because the worker is imported lazily.
 process.on('exit', () => hooks.deregister());

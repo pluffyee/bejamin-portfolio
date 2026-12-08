@@ -10,10 +10,12 @@ scope.onmessage = async (event: MessageEvent<File>) => {
     const { width, height } = bitmap;
     if (width > 30000 || height > 30000 || width * height > 150_000_000) throw new Error('This image exceeds the 150-megapixel or 30,000-pixel dimension limit.');
     const derivatives: Record<string, Blob> = {};
-    for (const [name, target, quality, limit] of [['thumb', 480, .8, 2], ['medium', 1200, .85, 8], ['large', 2400, .9, 20]] as const) {
+    for (const [name, target, quality, limit] of [['thumb', 480, .85, 2], ['medium', 1200, .92, 8], ['large', 2400, .96, 20]] as const) {
       const w = Math.min(target, width); const h = Math.max(1, Math.round(height * w / width));
       const canvas = new OffscreenCanvas(w, h); const context = canvas.getContext('2d');
       if (!context) throw new Error('Image processing is unavailable in this browser.');
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
       context.drawImage(bitmap, 0, 0, w, h);
       const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
       if (blob.type !== 'image/webp') throw new Error('This browser cannot encode WebP images. Please use a current Chrome, Firefox or Safari.');

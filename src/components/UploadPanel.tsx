@@ -3,8 +3,9 @@ import { api, ApiError, bytes, message } from '../api';
 import { authorize, prepare, put, retry } from '../upload';
 import type { Authorization, Metadata, Prepared } from '../types';
 import { MetadataFields } from './MetadataFields';
+import { resolutionWarning } from '../photoPresentation';
 type Status = 'queued' | 'processing' | 'uploading' | 'publishing' | 'published' | 'failed' | 'canceled';
-interface Item { id: string; file: File; preview: string; metadata: Metadata; status: Status; progress: number; error?: string }
+interface Item { id: string; file: File; preview: string; metadata: Metadata; status: Status; progress: number; error?: string; source?: { width: number; height: number } }
 const active = (status: Status) => ['processing', 'uploading', 'publishing'].includes(status);
 const names: Record<Status, string> = { queued: 'Ready to upload', processing: 'Preparing image sizes…', uploading: 'Uploading to storage…', publishing: 'Publishing photograph…', published: 'Published', failed: 'Needs attention', canceled: 'Canceled' };
 export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPublished: () => void; categories: string[]; onDirtyChange: (dirty: boolean) => void }) {
@@ -36,8 +37,8 @@ export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPubl
     const item = latest.current.find(i => i.id === id); if (!item || active(item.status)) return;
     URL.revokeObjectURL(item.preview); cache.current.delete(id); canceled.current.delete(id); setItems(all => all.filter(i => i.id !== id));
   }
-  async function upload(item: Item) {
-    if (canceled.current.has(item.id)) return;
+  async function upload(item: Item): Promise<boolean> {
+    if (canceled.current.has(item.id)) return false;
     const controller = new AbortController(); const signal = controller.signal;
     controllers.current.set(item.id, controller);
     const saved = cache.current.get(item.id) || {}; cache.current.set(item.id, saved);
@@ -49,7 +50,7 @@ export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPubl
         update(item.id, { status: 'publishing' });
         try {
           await retry(() => api('confirm-upload', 'POST', { id: saved.authorization!.id }, signal), signal);
-          update(item.id, { status: 'published', progress: 100 }); cache.current.delete(item.id); onPublished(); return;
+          update(item.id, { status: 'published', progress: 100 }); cache.current.delete(item.id); return true;
         } catch (e) {
           if (!(e instanceof ApiError && [400, 404, 410].includes(e.status))) throw e;
           if (!saved.signedAt || Date.now() - saved.signedAt > 14 * 60 * 1000) saved.authorization = undefined;
@@ -67,8 +68,8 @@ export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPubl
       }
       update(item.id, { status: 'publishing', progress: 99 });
       await retry(() => api('confirm-upload', 'POST', { id: saved.authorization!.id }, signal), signal);
-      update(item.id, { status: 'published', progress: 100 }); cache.current.delete(item.id); onPublished();
-    } catch (e) { update(item.id, { status: signal.aborted ? 'canceled' : 'failed', error: signal.aborted ? 'Upload stopped. If publication had started, check the library before restarting.' : message(e) }); }
+      update(item.id, { status: 'published', progress: 100 }); cache.current.delete(item.id); return true;
+    } catch (e) { update(item.id, { status: signal.aborted ? 'canceled' : 'failed', error: signal.aborted ? 'Upload stopped. If publication had started, check the library before restarting.' : message(e) }); return false; }
     finally { controllers.current.delete(item.id); }
   }
   async function start(single?: Item) {
@@ -77,9 +78,11 @@ export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPubl
     if (!pending.length) return;
     runLock.current = true; setRunning(true);
     pending.forEach(i => canceled.current.delete(i.id));
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => { while (next < pending.length && mounted.current) { const item = pending[next++]; if (latest.current.some(i => i.id === item.id)) await upload(item); } }));
-    runLock.current = false; if (mounted.current) setRunning(false);
+    let next = 0; let publishedInRun = 0;
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => { while (next < pending.length && mounted.current) { const item = pending[next++]; if (latest.current.some(i => i.id === item.id) && await upload(item)) publishedInRun++; } }));
+      if (publishedInRun && mounted.current) onPublished();
+    } finally { runLock.current = false; if (mounted.current) setRunning(false); }
   }
   function cancel(item: Item) { canceled.current.add(item.id); controllers.current.get(item.id)?.abort(); if (!active(item.status)) update(item.id, { status: 'canceled' }); }
   const pending = items.filter(i => ['queued', 'failed'].includes(i.status)).length;
@@ -91,8 +94,21 @@ export function UploadPanel({ onPublished, categories, onDirtyChange }: { onPubl
     </div>
     <div className="upload-note"><span aria-hidden="true">✦</span><p>Your originals stay private. Three optimized sizes are created automatically, ready for the gallery.</p></div>
     {error && <div className="alert error" role="alert">{error}</div>}
-    {items.length > 0 && <form ref={form} onSubmit={e => { e.preventDefault(); void start(); }}><div className="section-heading queue-heading"><div><h2>Your upload queue <span className="count-pill">{items.length}</span></h2><p className="muted">Add the story before sharing the photograph.</p></div><div className="queue-actions">{published > 0 && <button type="button" disabled={running} onClick={() => items.filter(i => i.status === 'published').forEach(i => remove(i.id))}>Clear published</button>}<button className="primary" disabled={running || !pending} type="submit">{running ? 'Uploading collection…' : `Publish ${pending} ${pending === 1 ? 'photograph' : 'photographs'}`}</button></div></div>
-      <div className="queue-list">{items.map(item => <article className={`upload-card ${item.status}`} key={item.id}><div className="upload-preview"><img src={item.preview} alt={`Preview of ${item.file.name}`}/><span>{bytes(item.file.size)}</span></div><div className="upload-details"><div className="upload-card-heading"><div className="filename" title={item.file.name}>{item.file.name}</div><span className={`status-label ${item.status}`} role="status">{names[item.status]}</span></div><MetadataFields value={item.metadata} onChange={metadata => update(item.id, { metadata })} disabled={running || item.status === 'published' || !!cache.current.get(item.id)?.authorization}/>{active(item.status) && <div className="progress-area"><progress max={100} value={item.progress} aria-label={`Upload progress for ${item.file.name}`}/><span>{item.progress}%</span></div>}{item.error && <p className="inline-error" role="alert">{item.error}</p>}<div className="upload-card-actions">{['failed', 'canceled'].includes(item.status) && <button type="button" disabled={running} onClick={() => void start(item)}>Retry upload</button>}{item.status !== 'published' && item.status !== 'canceled' && <button type="button" onClick={() => cancel(item)}>Cancel</button>}{!running && !active(item.status) && <button type="button" onClick={() => remove(item.id)}>Remove from queue</button>}</div></div></article>)}</div>
+    {items.length > 0 && <form ref={form} onSubmit={e => { e.preventDefault(); void start(); }}><div className="section-heading queue-heading"><div><h2>Your upload queue <span className="count-pill">{items.length}</span></h2><p className="muted">Add the story before sharing the photograph.</p></div><div className="queue-actions">{published > 0 && <><a className="text-button" href="/" target="_blank" rel="noopener noreferrer">View portfolio</a><button type="button" disabled={running} onClick={() => items.filter(i => i.status === 'published').forEach(i => remove(i.id))}>Clear published</button></>}<button className="primary" disabled={running || !pending} type="submit">{running ? 'Uploading collection…' : `Publish ${pending} ${pending === 1 ? 'photograph' : 'photographs'}`}</button></div></div>
+      <div className="queue-list">{items.map(item => {
+        const warning = item.source ? resolutionWarning(item.source.width, item.source.height) : null;
+        return <article className={`upload-card ${item.status}`} key={item.id}>
+          <div className="upload-preview"><img src={item.preview} alt={`Preview of ${item.file.name}`} onLoad={event => update(item.id, { source: { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight } })}/><span>{bytes(item.file.size)}</span></div>
+          <div className="upload-details">
+            <div className="upload-card-heading"><div className="filename" title={item.file.name}>{item.file.name}</div><span className={`status-label ${item.status}`} role="status">{names[item.status]}</span></div>
+            {item.source && <p className={warning ? 'resolution-warning' : 'source-resolution'} role={warning ? 'status' : undefined}>{warning || `${item.source.width} × ${item.source.height} px`}</p>}
+            <MetadataFields value={item.metadata} onChange={metadata => update(item.id, { metadata })} disabled={running || item.status === 'published' || !!cache.current.get(item.id)?.authorization}/>
+            {active(item.status) && <div className="progress-area"><progress max={100} value={item.progress} aria-label={`Upload progress for ${item.file.name}`}/><span>{item.progress}%</span></div>}
+            {item.error && <p className="inline-error" role="alert">{item.error}</p>}
+            <div className="upload-card-actions">{['failed', 'canceled'].includes(item.status) && <button type="button" disabled={running} onClick={() => void start(item)}>Retry upload</button>}{item.status !== 'published' && item.status !== 'canceled' && <button type="button" onClick={() => cancel(item)}>Cancel</button>}{!running && !active(item.status) && <button type="button" onClick={() => remove(item.id)}>Remove from queue</button>}</div>
+          </div>
+        </article>;
+      })}</div>
     </form>}
   </section>;
 }

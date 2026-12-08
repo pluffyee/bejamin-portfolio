@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { Manifest, Photo } from '../types';
 import { message } from '../api';
+import { galleryImage } from '../photoPresentation';
 export function Gallery() {
   const [photos, setPhotos] = useState<Photo[]>([]); const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [attempt, setAttempt] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
+  const [loadedId, setLoadedId] = useState('');
+  const photo = photos[index];
+  const image = photo ? galleryImage(photo) : null;
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError('');
     const url = import.meta.env.VITE_PHOTO_MANIFEST_URL;
@@ -25,15 +29,21 @@ export function Gallery() {
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, [photos.length]);
-  useEffect(() => { setImageFailed(false); }, [index]);
-  const photo = photos[index];
+  useEffect(() => { setImageFailed(false); }, [photo?.id]);
+  useEffect(() => {
+    if (!photo || loadedId !== photo.id || !photos[index + 1]) return;
+    const next = galleryImage(photos[index + 1]);
+    const preload = new Image();
+    preload.decoding = 'async'; preload.fetchPriority = 'low';
+    preload.sizes = next.sizes; preload.srcset = next.srcSet; preload.src = next.src;
+  }, [photos, index, photo?.id, loadedId]);
   return <div className="gallery-shell">
     <header className="gallery-header"><a className="wordmark" href="/">bejamin<span className="brand-dot">.</span></a><span className="eyebrow">PHOTOGRAPHY</span><a className="quiet-link" href="/admin">Studio</a></header>
     <main className="gallery-main">
       <div className="gallery-intro"><span className="eyebrow">A PERSONAL COLLECTION</span><h1>Life, held still.</h1><p>Small moments. A different perspective.</p></div>
       <div className="photo-stage">
         {loading ? <div className="gallery-placeholder" role="status"><span className="loader"/>Loading the collection…</div> : error ? <div className="gallery-placeholder"><h2>Just a moment.</h2><p role="alert">{error}</p><button onClick={() => setAttempt(a => a + 1)}>Try again</button></div> : photo ? <figure key={photo.id}>
-          {imageFailed ? <div className="gallery-placeholder" role="alert">This photograph could not be loaded.</div> : <img src={photo.mediumUrl} srcSet={`${photo.mediumUrl} 1200w, ${photo.imageUrl} 2400w`} sizes="(max-width: 800px) 90vw, 76vw" width={photo.width} height={photo.height} alt={photo.description || photo.title} onError={() => setImageFailed(true)}/>}
+          <div className="photo-frame">{imageFailed ? <div className="gallery-placeholder" role="alert">This photograph could not be loaded.</div> : <img src={image!.src} srcSet={image!.srcSet} sizes={image!.sizes} width={photo.width} height={photo.height} style={{ maxWidth: image!.width, maxHeight: image!.height }} decoding="async" fetchPriority="high" alt={photo.description || photo.title} onLoad={() => setLoadedId(photo.id)} onError={() => setImageFailed(true)}/>}</div>
           <figcaption><div><h2>{photo.title}</h2><span>{photo.category} <span className="caption-divider">/</span> {new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(photo.date))}</span></div>{photo.linkUrl && <a href={photo.linkUrl} target="_blank" rel="noopener noreferrer">Explore photograph</a>}</figcaption>
         </figure> : <div className="gallery-placeholder empty-gallery"><span className="frame-mark" aria-hidden="true">▣</span><h2>A collection in the making.</h2><p>New photographs will appear here soon.</p></div>}
       </div>
